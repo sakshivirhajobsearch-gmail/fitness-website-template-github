@@ -1,0 +1,41 @@
+name: CI-CD (Static Fitness Website)
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+env:
+  AWS_REGION: ap-south-1
+  S3_BUCKET: ${{ secrets.S3_BUCKET }}
+  APP_NAME: ${{ secrets.APP_NAME }}
+  DEPLOY_GRP: ${{ secrets.DEPLOY_GRP }}
+  APP_ENV: prod
+  ARTIFACT: artifact-1.zip
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Zip static artifact
+        run: |
+          set -e
+          zip -r $ARTIFACT fitness-website-template -x "**/.git/**" "**/.github/**" "**/node_modules/**" "**/.DS_Store"
+          ls -lh $ARTIFACT
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload artifact to S3
+        run: aws s3 cp "$ARTIFACT" "s3://$S3_BUCKET/$APP_NAME/$APP_ENV/$ARTIFACT"
+
+      - name: Trigger CodeDeploy Deployment
+        run: |
+          aws deploy create-deployment             --application-name "$APP_NAME"             --deployment-group-name "$DEPLOY_GRP"             --s3-location bucket="$S3_BUCKET",bundleType=zip,key="$APP_NAME/$APP_ENV/$ARTIFACT"             --region "$AWS_REGION"
